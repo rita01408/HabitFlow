@@ -1,22 +1,35 @@
 <script setup>
-defineProps({
+import { computed } from 'vue'
+
+const props = defineProps({
   habit: {
     type: Object,
     required: true,
   },
+  disabled: {
+    type: Boolean,
+    default: false,
+  },
 })
 
-defineEmits(['check'])
+const emit = defineEmits(['edit', 'delete'])
+
+const categoryIcons = {
+  学习: '📚',
+  运动: '🏃',
+  生活: '🌿',
+}
+const categoryIcon = computed(() => categoryIcons[props.habit.category] ?? '🌱')
 </script>
 
 <template>
-  <article class="habit-card" :class="{ 'habit-card--done': habit.done }">
+  <article class="habit-card">
     <div
       class="habit-card__symbol"
       :class="`habit-card__symbol--${habit.category}`"
       aria-hidden="true"
     >
-      {{ habit.icon }}
+      {{ categoryIcon }}
     </div>
 
     <div class="habit-card__content">
@@ -30,24 +43,35 @@ defineEmits(['check'])
     </div>
 
     <div class="habit-card__action">
-      <span
-        class="habit-status"
-        :class="{ 'habit-status--done': habit.done }"
-      >
-        <span aria-hidden="true">{{ habit.done ? '✓' : '○' }}</span>
-        {{ habit.done ? '今日已完成' : '等待打卡' }}
+      <span class="habit-status">
+        打卡功能暂未开放
       </span>
-      <button
-        class="check-button"
-        :class="{ 'check-button--done': habit.done }"
-        type="button"
-        :disabled="habit.done"
-        :aria-label="habit.done ? `${habit.name}今日已完成` : `演示打卡：${habit.name}`"
-        @click="$emit('check')"
-      >
-        <span aria-hidden="true">{{ habit.done ? '✓' : '＋' }}</span>
-        {{ habit.done ? '已打卡' : '打卡' }}
-      </button>
+      <div class="habit-card__controls">
+        <button
+          class="habit-action-button"
+          type="button"
+          :disabled="disabled"
+          @click="emit('edit')"
+        >
+          编辑
+        </button>
+        <button
+          class="habit-action-button habit-action-button--danger"
+          type="button"
+          :disabled="disabled"
+          @click="emit('delete')"
+        >
+          删除
+        </button>
+        <button
+          class="check-button check-button--pending"
+          type="button"
+          disabled
+          aria-label="打卡功能暂未开放"
+        >
+          打卡
+        </button>
+      </div>
     </div>
   </article>
 </template>

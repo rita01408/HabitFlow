@@ -1,5 +1,5 @@
 <script setup>
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 const props = defineProps({
   open: {
@@ -10,6 +10,10 @@ const props = defineProps({
     type: String,
     required: true,
   },
+  habit: {
+    type: Object,
+    default: null,
+  },
 })
 
 const emit = defineEmits(['close', 'save'])
@@ -18,21 +22,28 @@ const name = ref('')
 const description = ref('')
 const category = ref('学习')
 const createdAt = ref(props.today)
+const validationError = ref('')
+const isEditing = computed(() => props.habit !== null)
 
 watch(
   () => props.open,
   (isOpen) => {
     if (!isOpen) return
-    name.value = ''
-    description.value = ''
-    category.value = '学习'
-    createdAt.value = props.today
+
+    name.value = props.habit?.name ?? ''
+    description.value = props.habit?.description ?? ''
+    category.value = props.habit?.category ?? '学习'
+    createdAt.value = props.habit?.createdAt ?? props.today
+    validationError.value = ''
   },
 )
 
 function submitForm() {
   const trimmedName = name.value.trim()
-  if (!trimmedName) return
+  if (!trimmedName) {
+    validationError.value = '习惯名称去除首尾空格后不能为空。'
+    return
+  }
 
   emit('save', {
     name: trimmedName,
@@ -58,7 +69,7 @@ function submitForm() {
       <div class="modal-heading">
         <div>
           <p class="eyebrow">为自己设定一个小目标</p>
-          <h2 id="add-habit-title">添加习惯</h2>
+          <h2 id="add-habit-title">{{ isEditing ? '编辑习惯' : '添加习惯' }}</h2>
         </div>
         <button
           class="icon-button"
@@ -79,8 +90,12 @@ function submitForm() {
             placeholder="例如：每天阅读 20 分钟"
             required
             autofocus
+            @input="validationError = ''"
           />
         </label>
+        <p v-if="validationError" class="form-error" role="alert">
+          {{ validationError }}
+        </p>
 
         <label class="form-field">
           <span>描述</span>
@@ -106,7 +121,7 @@ function submitForm() {
           </label>
         </div>
 
-        <p class="form-note">此内容仅加入当前页面预览，刷新后不会保留。</p>
+        <p class="form-note">习惯信息会保存在此浏览器中。</p>
 
         <div class="modal-actions">
           <button
@@ -117,7 +132,7 @@ function submitForm() {
             取消
           </button>
           <button class="button button--primary" type="submit">
-            添加到预览
+            {{ isEditing ? '保存修改' : '添加习惯' }}
           </button>
         </div>
       </form>
