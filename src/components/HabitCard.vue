@@ -10,9 +10,13 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  checkedToday: {
+    type: Boolean,
+    default: false,
+  },
 })
 
-const emit = defineEmits(['edit', 'delete'])
+const emit = defineEmits(['edit', 'delete', 'toggle-check-in'])
 
 const categoryIcons = {
   学习: '📚',
@@ -44,7 +48,7 @@ const categoryIcon = computed(() => categoryIcons[props.habit.category] ?? '🌱
 
     <div class="habit-card__action">
       <span class="habit-status">
-        打卡功能暂未开放
+        {{ checkedToday ? '今日已打卡' : '今日尚未打卡' }}
       </span>
       <div class="habit-card__controls">
         <button
@@ -64,12 +68,15 @@ const categoryIcon = computed(() => categoryIcons[props.habit.category] ?? '🌱
           删除
         </button>
         <button
-          class="check-button check-button--pending"
+          class="check-button"
+          :class="{ 'check-button--checked': checkedToday }"
           type="button"
-          disabled
-          aria-label="打卡功能暂未开放"
+          :disabled="disabled"
+          :aria-pressed="checkedToday"
+          :aria-label="checkedToday ? '取消今天的打卡' : '今日打卡'"
+          @click="emit('toggle-check-in')"
         >
-          打卡
+          {{ checkedToday ? '取消打卡' : '打卡' }}
         </button>
       </div>
     </div>

@@ -624,12 +624,20 @@ textarea:focus-visible {
   background: #e7f2e8;
 }
 
-.check-button--pending,
-.check-button--pending:disabled {
-  border-color: #e8eee8;
-  background: #f8faf8;
-  color: #89978e;
+.check-button--checked {
+  border-color: #347b59;
+  background: #347b59;
+  color: white;
+}
+
+.check-button--checked:hover:not(:disabled) {
+  border-color: #286a4a;
+  background: #286a4a;
+}
+
+.check-button:disabled {
   cursor: not-allowed;
+  opacity: 0.55;
 }
 
 .empty-state {
