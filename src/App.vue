@@ -3,6 +3,9 @@ import { computed, onUnmounted, ref } from 'vue'
 import AddHabitModal from './components/AddHabitModal.vue'
 import HabitCard from './components/HabitCard.vue'
 
+const STORAGE_KEY = 'habitflow.habits'
+const HABIT_CATEGORIES = ['学习', '运动', '生活']
+
 const now = new Date()
 const currentDate = new Intl.DateTimeFormat('zh-CN', {
   weekday: 'long',
@@ -15,85 +18,105 @@ const inputDate = [
   String(now.getDate()).padStart(2, '0'),
 ].join('-')
 
+function isDateString(value) {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+}
+
+function isHabitRecord(habit) {
+  return (
+    habit !== null &&
+    typeof habit === 'object' &&
+    !Array.isArray(habit) &&
+    typeof habit.id === 'string' &&
+    habit.id.length > 0 &&
+    typeof habit.name === 'string' &&
+    habit.name.trim().length > 0 &&
+    typeof habit.description === 'string' &&
+    HABIT_CATEGORIES.includes(habit.category) &&
+    isDateString(habit.createdAt) &&
+    Array.isArray(habit.checkIns) &&
+    habit.checkIns.every(isDateString) &&
+    new Set(habit.checkIns).size === habit.checkIns.length
+  )
+}
+
+function loadHabits() {
+  try {
+    const stored = window.localStorage.getItem(STORAGE_KEY)
+    if (stored === null) {
+      return { habits: [], ready: true, error: '' }
+    }
+
+    const parsed = JSON.parse(stored)
+    if (!Array.isArray(parsed) || !parsed.every(isHabitRecord)) {
+      throw new Error('Stored habit data does not match the expected format.')
+    }
+
+    const ids = new Set(parsed.map((habit) => habit.id))
+    if (ids.size !== parsed.length) {
+      throw new Error('Stored habit data contains duplicate IDs.')
+    }
+
+    return {
+      habits: parsed.map((habit) => ({
+        id: habit.id,
+        name: habit.name.trim(),
+        description: habit.description,
+        category: habit.category,
+        createdAt: habit.createdAt,
+        checkIns: [...habit.checkIns],
+      })),
+      ready: true,
+      error: '',
+    }
+  } catch (error) {
+    console.error('HabitFlow 无法读取 LocalStorage 中的习惯数据。', error)
+    return {
+      habits: [],
+      ready: false,
+      error: '无法读取本地习惯数据，当前不会覆盖已有数据。请检查浏览器存储后刷新页面。',
+    }
+  }
+}
+
+const savedData = loadHabits()
 const categories = ['全部', '学习', '运动', '生活']
 const activeCategory = ref('全部')
-const habits = ref([
-  {
-    id: 'reading',
-    name: '晨间阅读',
-    description: '读 20 分钟，让每天有一个安静的开始。',
-    category: '学习',
-    icon: '📚',
-    done: true,
-  },
-  {
-    id: 'water',
-    name: '喝足 8 杯水',
-    description: '用一杯水提醒自己好好照顾身体。',
-    category: '生活',
-    icon: '💧',
-    done: false,
-  },
-  {
-    id: 'exercise',
-    name: '运动 30 分钟',
-    description: '不求强度，动起来就是很好的开始。',
-    category: '运动',
-    icon: '🏃',
-    done: true,
-  },
-  {
-    id: 'english',
-    name: '学习英语',
-    description: '完成今天的单词和听力练习。',
-    category: '学习',
-    icon: '✍️',
-    done: false,
-  },
-  {
-    id: 'tidy',
-    name: '睡前整理',
-    description: '花 5 分钟整理桌面，也整理一下思绪。',
-    category: '生活',
-    icon: '🌿',
-    done: true,
-  },
-])
+const habits = ref(savedData.habits)
+const storageReady = ref(savedData.ready)
+const storageError = ref(savedData.error)
 
 const visibleHabits = computed(() => {
   if (activeCategory.value === '全部') return habits.value
   return habits.value.filter((habit) => habit.category === activeCategory.value)
 })
 
-const completedCount = computed(
-  () => habits.value.filter((habit) => habit.done).length,
-)
-
 const overviewCards = computed(() => [
   {
     label: '今日已完成',
-    value: String(completedCount.value).padStart(2, '0'),
-    detail: `/ ${String(habits.value.length).padStart(2, '0')} 个习惯`,
+    value: '—',
+    detail: '打卡功能暂未开放',
     icon: '✓',
     tone: 'mint',
   },
   {
     label: '习惯总数',
     value: String(habits.value.length).padStart(2, '0'),
-    detail: '保持自己的节奏',
+    detail: '个习惯',
     icon: '◷',
     tone: 'peach',
   },
   {
     label: '连续打卡',
-    value: '07',
-    detail: '天，继续保持',
+    value: '—',
+    detail: '打卡功能暂未开放',
     icon: '✦',
     tone: 'lilac',
   },
 ])
 
-const isAddModalOpen = ref(false)
+const isHabitModalOpen = ref(false)
+const editingHabit = ref(null)
 const toastMessage = ref('')
 let toastTimeout
 
@@ -105,25 +128,87 @@ function showToast(message) {
   }, 2800)
 }
 
-function addHabit(habit) {
-  const icons = {
-    学习: '📚',
-    运动: '🏃',
-    生活: '🌿',
+function persistHabits(nextHabits) {
+  if (!storageReady.value) return false
+
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(nextHabits))
+  } catch (error) {
+    console.error('HabitFlow 无法保存习惯数据到 LocalStorage。', error)
+    storageError.value = '保存失败，习惯数据尚未更新。请检查浏览器存储空间或权限后重试。'
+    return false
   }
 
-  habits.value.unshift({
-    ...habit,
-    id: `demo-${Date.now()}`,
-    icon: icons[habit.category],
-    done: false,
-  })
-  isAddModalOpen.value = false
-  showToast('已添加到本次预览；刷新页面后将恢复演示内容。')
+  habits.value = nextHabits
+  storageError.value = ''
+  return true
 }
 
-function explainCheckIn() {
-  showToast('打卡功能尚未开放，当前状态仅用于界面演示。')
+function createHabitId() {
+  return (
+    globalThis.crypto?.randomUUID?.() ??
+    `${Date.now()}-${Math.random().toString(36).slice(2)}`
+  )
+}
+
+function openAddHabit() {
+  editingHabit.value = null
+  isHabitModalOpen.value = true
+}
+
+function openEditHabit(habit) {
+  if (!storageReady.value) return
+  editingHabit.value = habit
+  isHabitModalOpen.value = true
+}
+
+function closeHabitModal() {
+  isHabitModalOpen.value = false
+  editingHabit.value = null
+}
+
+function saveHabit(formData) {
+  const habitBeingEdited = editingHabit.value
+  let nextHabits
+
+  if (habitBeingEdited) {
+    if (!habits.value.some((habit) => habit.id === habitBeingEdited.id)) {
+      storageError.value = '要编辑的习惯已不存在，请刷新页面后重试。'
+      return
+    }
+
+    nextHabits = habits.value.map((habit) =>
+      habit.id === habitBeingEdited.id
+        ? { ...habit, ...formData, checkIns: [...habit.checkIns] }
+        : habit,
+    )
+  } else {
+    nextHabits = [
+      {
+        id: createHabitId(),
+        ...formData,
+        checkIns: [],
+      },
+      ...habits.value,
+    ]
+  }
+
+  if (!persistHabits(nextHabits)) return
+
+  closeHabitModal()
+  showToast(habitBeingEdited ? '习惯已更新。' : '习惯已添加。')
+}
+
+function deleteHabit(habit) {
+  const confirmed = window.confirm(
+    `确定删除“${habit.name}”吗？该习惯关联的打卡记录也会一并删除。`,
+  )
+  if (!confirmed) return
+
+  const nextHabits = habits.value.filter((item) => item.id !== habit.id)
+  if (persistHabits(nextHabits)) {
+    showToast('习惯及其关联的打卡记录已删除。')
+  }
 }
 
 onUnmounted(() => {
@@ -172,7 +257,6 @@ const navigationItems = [
             <p class="eyebrow">保持步伐，不必着急</p>
             <h2 id="overview-title">今日概览</h2>
           </div>
-          <span class="demo-label">演示数据</span>
         </div>
 
         <div class="overview-grid">
@@ -208,7 +292,8 @@ const navigationItems = [
           <button
             class="button button--primary add-button"
             type="button"
-            @click="isAddModalOpen = true"
+            :disabled="!storageReady"
+            @click="openAddHabit"
           >
             <span aria-hidden="true">＋</span>
             添加习惯
@@ -232,26 +317,39 @@ const navigationItems = [
           <p class="habit-count">{{ visibleHabits.length }} 个习惯</p>
         </div>
 
-        <div v-if="visibleHabits.length" class="habit-list">
+        <div v-if="storageError" class="storage-alert" role="alert">
+          {{ storageError }}
+        </div>
+
+        <div v-if="!storageReady" class="empty-state">
+          <span class="empty-state__icon" aria-hidden="true">⚠️</span>
+          <p>习惯数据未能加载</p>
+        </div>
+        <div v-else-if="visibleHabits.length" class="habit-list">
           <HabitCard
             v-for="habit in visibleHabits"
             :key="habit.id"
             :habit="habit"
-            @check="explainCheckIn"
+            :disabled="!storageReady"
+            @edit="openEditHabit(habit)"
+            @delete="deleteHabit(habit)"
           />
         </div>
         <div v-else class="empty-state">
           <span class="empty-state__icon" aria-hidden="true">🌱</span>
-          <p>这个分类还没有习惯</p>
-          <button class="text-button" type="button" @click="isAddModalOpen = true">
-            添加一个习惯
+          <p>{{ habits.length ? '这个分类还没有习惯' : '还没有添加习惯' }}</p>
+          <button
+            class="text-button"
+            type="button"
+            :disabled="!storageReady"
+            @click="openAddHabit"
+          >
+            {{ habits.length ? '添加到这个分类' : '添加第一个习惯' }}
           </button>
         </div>
       </section>
 
-      <p class="preview-note">
-        当前为界面预览，演示数据不会保存；打卡与其他页面暂未开放。
-      </p>
+      <p class="preview-note">打卡、历史记录和相关统计功能暂未开放。</p>
     </main>
 
     <nav class="bottom-nav" aria-label="主导航">
@@ -269,10 +367,11 @@ const navigationItems = [
     </nav>
 
     <AddHabitModal
-      :open="isAddModalOpen"
+      :open="isHabitModalOpen"
       :today="inputDate"
-      @close="isAddModalOpen = false"
-      @save="addHabit"
+      :habit="editingHabit"
+      @close="closeHabitModal"
+      @save="saveHabit"
     />
 
     <div v-if="toastMessage" class="toast" role="status" aria-live="polite">
