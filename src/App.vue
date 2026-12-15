@@ -102,6 +102,40 @@ const todayCheckInCount = computed(
       .length,
 )
 
+const activeView = ref('today')
+const historyDate = ref('')
+const historyRecords = computed(() =>
+  habits.value
+    .flatMap((habit) =>
+      habit.checkIns.map((date) => ({
+        date,
+        habitId: habit.id,
+        habitName: habit.name,
+        category: habit.category,
+      })),
+    )
+    .sort(
+      (first, second) =>
+        second.date.localeCompare(first.date) ||
+        first.habitName.localeCompare(second.habitName),
+    ),
+)
+const visibleHistoryRecords = computed(() =>
+  historyDate.value
+    ? historyRecords.value.filter((record) => record.date === historyDate.value)
+    : historyRecords.value,
+)
+
+function formatHistoryDate(dateString) {
+  const [year, month, day] = dateString.split('-').map(Number)
+  return new Intl.DateTimeFormat('zh-CN', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    weekday: 'short',
+  }).format(new Date(year, month - 1, day))
+}
+
 const overviewCards = computed(() => [
   {
     label: '今日已完成',
@@ -254,10 +288,10 @@ onUnmounted(() => {
 })
 
 const navigationItems = [
-  { label: '今日', icon: '⌂', active: true },
-  { label: '历史', icon: '▦', active: false },
-  { label: '统计', icon: '▥', active: false },
-  { label: '设置', icon: '⚙', active: false },
+  { id: 'today', label: '今日', icon: '⌂', disabled: false },
+  { id: 'history', label: '历史', icon: '▦', disabled: false },
+  { id: 'stats', label: '统计', icon: '▥', disabled: true },
+  { id: 'settings', label: '设置', icon: '⚙', disabled: true },
 ]
 </script>
 
@@ -275,7 +309,15 @@ const navigationItems = [
     </header>
 
     <main id="today" class="dashboard">
-      <section class="welcome-panel" aria-labelledby="welcome-title">
+      <div v-if="storageError" class="storage-alert" role="alert">
+        {{ storageError }}
+      </div>
+
+      <section
+        v-if="activeView === 'today'"
+        class="welcome-panel"
+        aria-labelledby="welcome-title"
+      >
         <div class="welcome-copy">
           <p class="eyebrow">从小小的坚持开始</p>
           <h1 id="welcome-title">欢迎回来，今天也为自己留一点时间。</h1>
@@ -289,7 +331,11 @@ const navigationItems = [
         </div>
       </section>
 
-      <section class="overview-section" aria-labelledby="overview-title">
+      <section
+        v-if="activeView === 'today'"
+        class="overview-section"
+        aria-labelledby="overview-title"
+      >
         <div class="section-heading section-heading--compact">
           <div>
             <p class="eyebrow">保持步伐，不必着急</p>
@@ -321,7 +367,11 @@ const navigationItems = [
         </div>
       </section>
 
-      <section class="habits-section" aria-labelledby="habits-title">
+      <section
+        v-if="activeView === 'today'"
+        class="habits-section"
+        aria-labelledby="habits-title"
+      >
         <div class="section-heading habits-heading">
           <div>
             <p class="eyebrow">一步一步，积累改变</p>
@@ -355,10 +405,6 @@ const navigationItems = [
           <p class="habit-count">{{ visibleHabits.length }} 个习惯</p>
         </div>
 
-        <div v-if="storageError" class="storage-alert" role="alert">
-          {{ storageError }}
-        </div>
-
         <div v-if="!storageReady" class="empty-state">
           <span class="empty-state__icon" aria-hidden="true">⚠️</span>
           <p>习惯数据未能加载</p>
@@ -389,21 +435,105 @@ const navigationItems = [
         </div>
       </section>
 
-      <p class="preview-note">打卡、历史记录和相关统计功能暂未开放。</p>
+      <p v-if="activeView === 'today'" class="preview-note">
+        连续打卡、完成率统计和提醒功能暂未开放。
+      </p>
+
+      <section
+        v-if="activeView === 'history'"
+        class="history-page"
+        aria-labelledby="history-title"
+      >
+        <div class="section-heading history-heading">
+          <div>
+            <p class="eyebrow">回顾每一天的坚持</p>
+            <h2 id="history-title">历史打卡</h2>
+          </div>
+          <p class="history-count">{{ visibleHistoryRecords.length }} 条记录</p>
+        </div>
+
+        <div class="history-toolbar">
+          <label class="history-date-control">
+            <span>选择日期</span>
+            <input v-model="historyDate" type="date" :max="todayDate" />
+          </label>
+          <button
+            v-if="historyDate"
+            class="text-button history-clear"
+            type="button"
+            @click="historyDate = ''"
+          >
+            查看全部日期
+          </button>
+        </div>
+
+        <div v-if="!storageReady" class="empty-state">
+          <span class="empty-state__icon" aria-hidden="true">⚠️</span>
+          <p>习惯数据未能加载</p>
+        </div>
+        <div v-else-if="visibleHistoryRecords.length" class="history-list">
+          <article
+            v-for="record in visibleHistoryRecords"
+            :key="`${record.habitId}-${record.date}`"
+            class="history-record"
+          >
+            <span class="history-record__icon" aria-hidden="true">✓</span>
+            <div class="history-record__content">
+              <time class="history-record__date" :datetime="record.date">
+                {{ formatHistoryDate(record.date) }}
+              </time>
+              <h3>{{ record.habitName }}</h3>
+            </div>
+            <span
+              class="category-tag"
+              :class="`category-tag--${record.category}`"
+            >
+              {{ record.category }}
+            </span>
+          </article>
+        </div>
+        <div v-else class="empty-state history-empty">
+          <span class="empty-state__icon" aria-hidden="true">🗓️</span>
+          <p>
+            {{
+              historyRecords.length
+                ? '所选日期暂无打卡记录'
+                : '还没有历史打卡记录'
+            }}
+          </p>
+          <span class="history-empty__hint">
+            {{
+              historyRecords.length
+                ? '选择其他日期，或查看全部日期。'
+                : '完成每日打卡后，记录会显示在这里。'
+            }}
+          </span>
+          <button
+            v-if="historyDate && historyRecords.length"
+            class="text-button"
+            type="button"
+            @click="historyDate = ''"
+          >
+            查看全部日期
+          </button>
+        </div>
+      </section>
     </main>
 
     <nav class="bottom-nav" aria-label="主导航">
-      <span
+      <button
         v-for="item in navigationItems"
         :key="item.label"
         class="bottom-nav__item"
-        :class="{ 'bottom-nav__item--active': item.active }"
-        :aria-current="item.active ? 'page' : undefined"
-        :aria-disabled="!item.active"
+        :class="{ 'bottom-nav__item--active': activeView === item.id }"
+        type="button"
+        :disabled="item.disabled"
+        :aria-current="activeView === item.id ? 'page' : undefined"
+        @click="activeView = item.id"
       >
         <span class="bottom-nav__icon" aria-hidden="true">{{ item.icon }}</span>
         <span>{{ item.label }}</span>
-      </span>
+      </button>
     </nav>
 
     <AddHabitModal
