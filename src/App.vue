@@ -6,17 +6,22 @@ import HabitCard from './components/HabitCard.vue'
 const STORAGE_KEY = 'habitflow.habits'
 const HABIT_CATEGORIES = ['学习', '运动', '生活']
 
-const now = new Date()
-const currentDate = new Intl.DateTimeFormat('zh-CN', {
-  weekday: 'long',
-  month: 'long',
-  day: 'numeric',
-}).format(now)
-const inputDate = [
-  now.getFullYear(),
-  String(now.getMonth() + 1).padStart(2, '0'),
-  String(now.getDate()).padStart(2, '0'),
-].join('-')
+function getLocalDateString(date = new Date()) {
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, '0'),
+    String(date.getDate()).padStart(2, '0'),
+  ].join('-')
+}
+
+const todayDate = ref(getLocalDateString())
+const currentDate = computed(() =>
+  new Intl.DateTimeFormat('zh-CN', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+  }).format(new Date(`${todayDate.value}T00:00:00`)),
+)
 
 function isDateString(value) {
   return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
@@ -91,11 +96,17 @@ const visibleHabits = computed(() => {
   return habits.value.filter((habit) => habit.category === activeCategory.value)
 })
 
+const todayCheckInCount = computed(
+  () =>
+    habits.value.filter((habit) => habit.checkIns.includes(todayDate.value))
+      .length,
+)
+
 const overviewCards = computed(() => [
   {
     label: '今日已完成',
-    value: '—',
-    detail: '打卡功能暂未开放',
+    value: String(todayCheckInCount.value).padStart(2, '0'),
+    detail: `/ ${String(habits.value.length).padStart(2, '0')} 个习惯`,
     icon: '✓',
     tone: 'mint',
   },
@@ -211,8 +222,35 @@ function deleteHabit(habit) {
   }
 }
 
+function toggleTodayCheckIn(habitId) {
+  todayDate.value = getLocalDateString()
+  const habit = habits.value.find((item) => item.id === habitId)
+  if (!habit) return
+
+  const alreadyCheckedIn = habit.checkIns.includes(todayDate.value)
+  const nextHabits = habits.value.map((item) => {
+    if (item.id !== habitId) return item
+
+    return {
+      ...item,
+      checkIns: alreadyCheckedIn
+        ? item.checkIns.filter((date) => date !== todayDate.value)
+        : [...item.checkIns, todayDate.value],
+    }
+  })
+
+  if (persistHabits(nextHabits)) {
+    showToast(alreadyCheckedIn ? '已取消今天的打卡。' : '今天打卡成功。')
+  }
+}
+
+const dayRefreshInterval = window.setInterval(() => {
+  todayDate.value = getLocalDateString()
+}, 60_000)
+
 onUnmounted(() => {
   window.clearTimeout(toastTimeout)
+  window.clearInterval(dayRefreshInterval)
 })
 
 const navigationItems = [
@@ -331,8 +369,10 @@ const navigationItems = [
             :key="habit.id"
             :habit="habit"
             :disabled="!storageReady"
+            :checked-today="habit.checkIns.includes(todayDate)"
             @edit="openEditHabit(habit)"
             @delete="deleteHabit(habit)"
+            @toggle-check-in="toggleTodayCheckIn(habit.id)"
           />
         </div>
         <div v-else class="empty-state">
@@ -368,7 +408,7 @@ const navigationItems = [
 
     <AddHabitModal
       :open="isHabitModalOpen"
-      :today="inputDate"
+      :today="todayDate"
       :habit="editingHabit"
       @close="closeHabitModal"
       @save="saveHabit"
