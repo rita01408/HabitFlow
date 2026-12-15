@@ -136,6 +136,131 @@ function formatHistoryDate(dateString) {
   }).format(new Date(year, month - 1, day))
 }
 
+function addLocalDays(dateString, amount) {
+  const [year, month, day] = dateString.split('-').map(Number)
+  const date = new Date(year, month - 1, day)
+  date.setDate(date.getDate() + amount)
+  return getLocalDateString(date)
+}
+
+function getCalendarDayNumber(dateString) {
+  const [year, month, day] = dateString.split('-').map(Number)
+  return Math.floor(Date.UTC(year, month - 1, day) / 86_400_000)
+}
+
+function getExpectedDayCount(startDate, endDate) {
+  if (startDate > endDate) return 0
+  return getCalendarDayNumber(endDate) - getCalendarDayNumber(startDate) + 1
+}
+
+function formatPercent(value) {
+  return value === null ? '—' : `${value}%`
+}
+
+function getMondayDate(dateString) {
+  const [year, month, day] = dateString.split('-').map(Number)
+  const date = new Date(year, month - 1, day)
+  const daysSinceMonday = (date.getDay() + 6) % 7
+  date.setDate(date.getDate() - daysSinceMonday)
+  return getLocalDateString(date)
+}
+
+const totalCheckInCount = computed(() =>
+  habits.value.reduce((total, habit) => total + habit.checkIns.length, 0),
+)
+
+const checkInDates = computed(
+  () => new Set(habits.value.flatMap((habit) => habit.checkIns)),
+)
+
+const currentStreakDays = computed(() => {
+  const dates = checkInDates.value
+  let date = dates.has(todayDate.value)
+    ? todayDate.value
+    : addLocalDays(todayDate.value, -1)
+
+  if (!dates.has(date)) return 0
+
+  let streak = 0
+  while (dates.has(date)) {
+    streak += 1
+    date = addLocalDays(date, -1)
+  }
+  return streak
+})
+
+const habitCompletionStats = computed(() =>
+  habits.value.map((habit) => {
+    const expectedDays = getExpectedDayCount(habit.createdAt, todayDate.value)
+    const completedDays = habit.checkIns.filter(
+      (date) => date >= habit.createdAt && date <= todayDate.value,
+    ).length
+
+    return {
+      id: habit.id,
+      name: habit.name,
+      category: habit.category,
+      expectedDays,
+      completedDays,
+      rate:
+        expectedDays > 0
+          ? Math.round((completedDays / expectedDays) * 100)
+          : null,
+    }
+  }),
+)
+
+const totalExpectedDays = computed(() =>
+  habitCompletionStats.value.reduce(
+    (total, habit) => total + habit.expectedDays,
+    0,
+  ),
+)
+
+const totalEligibleCheckIns = computed(() =>
+  habitCompletionStats.value.reduce(
+    (total, habit) => total + habit.completedDays,
+    0,
+  ),
+)
+
+const overallCompletionRate = computed(() =>
+  totalExpectedDays.value > 0
+    ? Math.round((totalEligibleCheckIns.value / totalExpectedDays.value) * 100)
+    : null,
+)
+
+const weeklyDayStats = computed(() => {
+  const monday = getMondayDate(todayDate.value)
+  const days = Array.from({ length: 7 }, (_, index) => {
+    const date = addLocalDays(monday, index)
+    const [year, month, day] = date.split('-').map(Number)
+
+    return {
+      date,
+      weekday: new Intl.DateTimeFormat('zh-CN', {
+        weekday: 'short',
+      }).format(new Date(year, month - 1, day)),
+      dayOfMonth: day,
+      count: habits.value.reduce(
+        (total, habit) => total + Number(habit.checkIns.includes(date)),
+        0,
+      ),
+      isToday: date === todayDate.value,
+    }
+  })
+
+  const maxCount = Math.max(0, ...days.map((day) => day.count))
+  return days.map((day) => ({
+    ...day,
+    barHeight: maxCount ? Math.round((day.count / maxCount) * 100) : 0,
+  }))
+})
+
+const weeklyCheckInCount = computed(() =>
+  weeklyDayStats.value.reduce((total, day) => total + day.count, 0),
+)
+
 const overviewCards = computed(() => [
   {
     label: '今日已完成',
@@ -153,8 +278,8 @@ const overviewCards = computed(() => [
   },
   {
     label: '连续打卡',
-    value: '—',
-    detail: '打卡功能暂未开放',
+    value: String(currentStreakDays.value).padStart(2, '0'),
+    detail: '天，继续保持',
     icon: '✦',
     tone: 'lilac',
   },
@@ -290,7 +415,7 @@ onUnmounted(() => {
 const navigationItems = [
   { id: 'today', label: '今日', icon: '⌂', disabled: false },
   { id: 'history', label: '历史', icon: '▦', disabled: false },
-  { id: 'stats', label: '统计', icon: '▥', disabled: true },
+  { id: 'stats', label: '统计', icon: '▥', disabled: false },
   { id: 'settings', label: '设置', icon: '⚙', disabled: true },
 ]
 </script>
@@ -436,7 +561,7 @@ const navigationItems = [
       </section>
 
       <p v-if="activeView === 'today'" class="preview-note">
-        连续打卡、完成率统计和提醒功能暂未开放。
+        历史记录与统计由本地打卡数据生成；每日提醒功能暂未开放。
       </p>
 
       <section
@@ -517,6 +642,162 @@ const navigationItems = [
             查看全部日期
           </button>
         </div>
+      </section>
+
+      <section
+        v-if="activeView === 'stats'"
+        class="stats-page"
+        aria-labelledby="stats-title"
+      >
+        <div class="section-heading stats-heading">
+          <div>
+            <p class="eyebrow">看见日常坚持的积累</p>
+            <h2 id="stats-title">数据统计</h2>
+          </div>
+          <p class="stats-heading__note">按自然日统计，不设置每周目标</p>
+        </div>
+
+        <div class="stats-summary-grid">
+          <article class="stats-summary-card">
+            <div class="stats-summary-card__top">
+              <span class="stats-summary-card__label">累计打卡次数</span>
+              <span
+                class="stats-summary-card__icon stats-summary-card__icon--mint"
+                aria-hidden="true"
+              >
+                ✓
+              </span>
+            </div>
+            <strong class="stats-summary-card__value">
+              {{ totalCheckInCount }}
+            </strong>
+            <p class="stats-summary-card__detail">所有习惯的有效打卡记录</p>
+          </article>
+
+          <article class="stats-summary-card">
+            <div class="stats-summary-card__top">
+              <span class="stats-summary-card__label">连续打卡天数</span>
+              <span
+                class="stats-summary-card__icon stats-summary-card__icon--lilac"
+                aria-hidden="true"
+              >
+                ✦
+              </span>
+            </div>
+            <strong class="stats-summary-card__value">
+              {{ currentStreakDays }}
+            </strong>
+            <p class="stats-summary-card__detail">
+              {{ currentStreakDays ? '天连续有打卡' : '暂无连续打卡' }}
+            </p>
+          </article>
+
+          <article class="stats-summary-card">
+            <div class="stats-summary-card__top">
+              <span class="stats-summary-card__label">总体完成率</span>
+              <span
+                class="stats-summary-card__icon stats-summary-card__icon--peach"
+                aria-hidden="true"
+              >
+                %
+              </span>
+            </div>
+            <strong class="stats-summary-card__value">
+              {{ formatPercent(overallCompletionRate) }}
+            </strong>
+            <p class="stats-summary-card__detail">
+              有效打卡次数 / 应打卡天数
+            </p>
+          </article>
+        </div>
+
+        <section class="stats-panel" aria-labelledby="weekly-title">
+          <div class="stats-panel__heading">
+            <div>
+              <p class="eyebrow">周一至周日</p>
+              <h3 id="weekly-title">本周打卡情况</h3>
+            </div>
+            <div class="weekly-total">
+              <strong>{{ weeklyCheckInCount }}</strong>
+              <span>次</span>
+            </div>
+          </div>
+
+          <p v-if="weeklyCheckInCount === 0" class="stats-empty-note">
+            本周还没有打卡记录，完成打卡后会显示在这里。
+          </p>
+
+          <div class="weekly-chart" role="list" aria-label="本周每天打卡次数">
+            <div
+              v-for="day in weeklyDayStats"
+              :key="day.date"
+              class="weekly-day"
+              :class="{ 'weekly-day--today': day.isToday }"
+              role="listitem"
+              :aria-label="day.date + '：' + day.count + ' 次'"
+            >
+              <span class="weekly-day__count">{{ day.count }}</span>
+              <div class="weekly-day__track" aria-hidden="true">
+                <span
+                  class="weekly-day__bar"
+                  :style="{ height: `${day.barHeight}%` }"
+                ></span>
+              </div>
+              <span class="weekly-day__date">{{ day.dayOfMonth }}</span>
+              <span class="weekly-day__weekday">{{ day.weekday }}</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="stats-panel" aria-labelledby="completion-title">
+          <div class="stats-panel__heading">
+            <div>
+              <p class="eyebrow">创建日期至今天</p>
+              <h3 id="completion-title">各习惯完成率</h3>
+            </div>
+          </div>
+
+          <div v-if="habitCompletionStats.length" class="completion-list">
+            <article
+              v-for="habit in habitCompletionStats"
+              :key="habit.id"
+              class="completion-item"
+            >
+              <div class="completion-item__heading">
+                <div class="completion-item__name">
+                  <h4>{{ habit.name }}</h4>
+                  <span
+                    class="category-tag"
+                    :class="`category-tag--${habit.category}`"
+                  >
+                    {{ habit.category }}
+                  </span>
+                </div>
+                <strong>{{ formatPercent(habit.rate) }}</strong>
+              </div>
+              <div
+                class="completion-item__progress"
+                role="progressbar"
+                :aria-label="habit.name + '完成率'"
+                :aria-valuenow="habit.rate === null ? 0 : habit.rate"
+                aria-valuemin="0"
+                aria-valuemax="100"
+              >
+                <span
+                  :style="{
+                    width: `${habit.rate === null ? 0 : habit.rate}%`,
+                  }"
+                ></span>
+              </div>
+              <p class="completion-item__count">
+                {{ habit.completedDays }} / {{ habit.expectedDays }} 天
+              </p>
+            </article>
+          </div>
+          <div v-else class="stats-empty-note">
+            还没有习惯。添加习惯并开始打卡后，这里会显示完成率。
+          </div>
+        </section>
       </section>
     </main>
 
