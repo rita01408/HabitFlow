@@ -2,6 +2,11 @@
 import { computed, onUnmounted, ref } from 'vue'
 import AddHabitModal from './components/AddHabitModal.vue'
 import HabitCard from './components/HabitCard.vue'
+import {
+  getCurrentStreak,
+  getExpectedDayCount,
+  getHabitCompletion,
+} from './utils/habitStats'
 
 const STORAGE_KEY = 'habitflow.habits'
 const HABIT_CATEGORIES = ['学习', '运动', '生活']
@@ -143,16 +148,6 @@ function addLocalDays(dateString, amount) {
   return getLocalDateString(date)
 }
 
-function getCalendarDayNumber(dateString) {
-  const [year, month, day] = dateString.split('-').map(Number)
-  return Math.floor(Date.UTC(year, month - 1, day) / 86_400_000)
-}
-
-function getExpectedDayCount(startDate, endDate) {
-  if (startDate > endDate) return 0
-  return getCalendarDayNumber(endDate) - getCalendarDayNumber(startDate) + 1
-}
-
 function formatPercent(value) {
   return value === null ? '—' : `${value}%`
 }
@@ -169,45 +164,20 @@ const totalCheckInCount = computed(() =>
   habits.value.reduce((total, habit) => total + habit.checkIns.length, 0),
 )
 
-const checkInDates = computed(
-  () => new Set(habits.value.flatMap((habit) => habit.checkIns)),
+const currentStreakDays = computed(() =>
+  getCurrentStreak(
+    habits.value.flatMap((habit) => habit.checkIns),
+    todayDate.value,
+  ),
 )
 
-const currentStreakDays = computed(() => {
-  const dates = checkInDates.value
-  let date = dates.has(todayDate.value)
-    ? todayDate.value
-    : addLocalDays(todayDate.value, -1)
-
-  if (!dates.has(date)) return 0
-
-  let streak = 0
-  while (dates.has(date)) {
-    streak += 1
-    date = addLocalDays(date, -1)
-  }
-  return streak
-})
-
 const habitCompletionStats = computed(() =>
-  habits.value.map((habit) => {
-    const expectedDays = getExpectedDayCount(habit.createdAt, todayDate.value)
-    const completedDays = habit.checkIns.filter(
-      (date) => date >= habit.createdAt && date <= todayDate.value,
-    ).length
-
-    return {
-      id: habit.id,
-      name: habit.name,
-      category: habit.category,
-      expectedDays,
-      completedDays,
-      rate:
-        expectedDays > 0
-          ? Math.round((completedDays / expectedDays) * 100)
-          : null,
-    }
-  }),
+  habits.value.map((habit) => ({
+    id: habit.id,
+    name: habit.name,
+    category: habit.category,
+    ...getHabitCompletion(habit, todayDate.value),
+  })),
 )
 
 const totalExpectedDays = computed(() =>
