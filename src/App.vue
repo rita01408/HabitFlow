@@ -386,7 +386,6 @@ const navigationItems = [
   { id: 'today', label: '今日', icon: '⌂', disabled: false },
   { id: 'history', label: '历史', icon: '▦', disabled: false },
   { id: 'stats', label: '统计', icon: '▥', disabled: false },
-  { id: 'settings', label: '设置', icon: '⚙', disabled: true },
 ]
 </script>
 

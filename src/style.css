@@ -1061,7 +1061,7 @@ textarea:focus-visible {
   bottom: 18px;
   display: grid;
   width: min(420px, calc(100% - 32px));
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   padding: 8px;
   border: 1px solid rgba(231, 237, 231, 0.9);
   border-radius: 18px;
